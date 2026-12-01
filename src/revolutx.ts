@@ -151,6 +151,7 @@ export function coinGeckoIdFor(currency: string): string | null {
     AVAX: 'avalanche-2',
     USDC: 'usd-coin',
     USDT: 'tether',
+    AAVE: 'aave',
   };
   return map[currency.toUpperCase()] ?? null;
 }
