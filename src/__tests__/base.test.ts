@@ -108,6 +108,55 @@ describe('fetchBaseWallet', () => {
     expect(snapshot.totalGbp).toBeCloseTo(2008);
   });
 
+  it('prices $RIO via the CoinGecko fallback when Dexscreener has no pairs', async () => {
+    const RIO = '0x5e64c9049455b3bB6E9fbDC33565fa313BAe9B53';
+    mockFetchSequence([
+      { status: '1', message: 'OK', result: '0' },
+      {
+        status: '1',
+        message: 'OK',
+        result: [
+          { hash: '0xr1', timeStamp: '1700000000', from: OTHER, to: WALLET, contractAddress: RIO, tokenName: 'Realio Network Token', tokenSymbol: 'RIO', tokenDecimal: '18', value: '100000000000000000000' },
+        ],
+      },
+      { status: '1', message: 'OK', result: [] },
+      { ethereum: { gbp: 1000 } },
+      { tether: { gbp: 0.8 } },
+      { pairs: [] },
+      { 'realio-network': { gbp: 0.025 } },
+    ]);
+    const snapshot = await fetchBaseWallet(WALLET, 'testkey');
+    expect(snapshot.error).toBeNull();
+    const rio = snapshot.holdings.find((h) => h.symbol === 'RIO');
+    expect(rio?.quantity).toBe(100);
+    expect(rio?.priceGbp).toBeCloseTo(0.025);
+    expect(rio?.valueGbp).toBeCloseTo(2.5);
+    expect(snapshot.totalGbp).toBeCloseTo(2.5);
+  });
+
+  it('leaves an unknown token unpriced when Dexscreener has no pairs', async () => {
+    mockFetchSequence([
+      { status: '1', message: 'OK', result: '0' },
+      {
+        status: '1',
+        message: 'OK',
+        result: [
+          { hash: '0xu1', timeStamp: '1700000000', from: OTHER, to: WALLET, contractAddress: TOKEN, tokenName: 'Unknown', tokenSymbol: 'UNK', tokenDecimal: '18', value: '1000000000000000000' },
+        ],
+      },
+      { status: '1', message: 'OK', result: [] },
+      { ethereum: { gbp: 1000 } },
+      { tether: { gbp: 0.8 } },
+      { pairs: [] },
+    ]);
+    const snapshot = await fetchBaseWallet(WALLET, 'testkey');
+    expect(snapshot.error).toBeNull();
+    const unk = snapshot.holdings.find((h) => h.symbol === 'UNK');
+    expect(unk?.priceGbp).toBeNull();
+    expect(unk?.valueGbp).toBeNull();
+    expect(snapshot.totalGbp).toBeNull();
+  });
+
   it('returns an error snapshot for an invalid address without fetching', async () => {
     const spy = jest.fn();
     global.fetch = spy;

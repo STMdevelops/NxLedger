@@ -15,6 +15,8 @@ export interface Holding {
   valueGbp: number | null;
   /** What was paid, in GBP, when the source supplies a cost basis. */
   costGbp: number | null;
+  /** Token contract address (lowercase), for on-chain tokens. */
+  contractAddress?: string;
 }
 
 export type TransactionKind =

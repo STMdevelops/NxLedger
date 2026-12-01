@@ -19,6 +19,17 @@ const BASE_CHAIN_ID = 8453;
 const WETH_ADDRESS = '0x4200000000000000000000000000000000000006';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
+/**
+ * Tokens Dexscreener cannot price because it lists no pairs for them,
+ * keyed by lowercase contract address, valued via CoinGecko instead.
+ * Realio Network $RIO on Base (0x5e64c9049455b3bB6E9fbDC33565fa313BAe9B53,
+ * CoinGecko id 'realio-network') returned 0 pairs from Dexscreener on
+ * 1 December 2026, so it is priced here rather than shown as unknown.
+ */
+export const KNOWN_TOKEN_COINGECKO: Record<string, string> = {
+  '0x5e64c9049455b3bb6e9fbdc33565fa313bae9b53': 'realio-network',
+};
+
 export function isValidAddress(address: string): boolean {
   return /^0x[0-9a-fA-F]{40}$/.test(address.trim());
 }
@@ -206,7 +217,18 @@ export async function fetchBaseWallet(
         symbol = 'WETH';
       } else {
         const quote = await getBaseTokenPriceGbp(contract, gbpPerUsd);
-        if (quote) priceGbp = quote.priceGbp;
+        if (quote) {
+          priceGbp = quote.priceGbp;
+        } else {
+          // Dexscreener has no pair for this token: fall back to CoinGecko
+          // for tokens known by contract address (e.g. $RIO).
+          const knownId = KNOWN_TOKEN_COINGECKO[contract];
+          if (knownId) {
+            const known = await getCoinGeckoPricesGbp([knownId]);
+            const p = known.get(knownId);
+            if (typeof p === 'number') priceGbp = p;
+          }
+        }
       }
       holdings.push({
         source: 'base',
@@ -216,6 +238,7 @@ export async function fetchBaseWallet(
         priceGbp,
         valueGbp: priceGbp === null ? null : entry.quantity * priceGbp,
         costGbp: null,
+        contractAddress: contract,
       });
     }
 
@@ -260,7 +283,7 @@ export async function fetchBaseWallet(
     const totalGbp = holdings.reduce<number | null>((sum, h) => {
       if (h.valueGbp === null) return sum;
       return (sum ?? 0) + h.valueGbp;
-    }, 0);
+    }, null);
     return {
       source: 'base',
       totalGbp,

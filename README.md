@@ -11,8 +11,11 @@ wallets, without relying on any third-party portfolio reporting service.
   quantity, current value, cost basis where the API supplies it, and gain or
   loss.
 - **Transactions**: history pulled automatically per source: Trading 212
-  orders and dividends, Revolut X fills and trades, Base transfers with the
+  orders and dividends, Revolut X historical orders, Base transfers with the
   gas fee shown per transaction.
+- **Watchlist**: every asset found in holdings or transactions is added to
+  a Watchlist tab automatically, with its current GBP price where one is
+  known. Removing an asset keeps it removed on later refreshes.
 - **Settings**: add Base wallet addresses, enter a Trading 212 API key and
   secret, and enter a Revolut X read-only API key with its Ed25519 private
   key. Refresh on open and pull to refresh. Loading, offline and API failure
@@ -54,9 +57,21 @@ tests, or in logs.
   Authenticated endpoints return balances, sub-accounts, orders, fills and trades.
   The API key is created in the Revolut X web app and should be scoped read-only.
   Requests are signed Ed25519 (X-Revx-API-Key, X-Revx-Timestamp,
-  X-Revx-Signature). The private key is entered as hex or base64 (32 bytes).
-- **Prices**: CoinGecko public API for major coins in GBP, Dexscreener public
-  API for Base tokens. No API keys are used for prices.
+  X-Revx-Signature): the signed message is timestamp + method + path +
+  query + body with no separators, the path starts from `/api`, and the
+  signature is Base64-encoded. The private key is entered as hex, base64 or
+  a PEM block (32 bytes). Balances come from GET /1.0/balances, which
+  returns a bare array of {currency, available, reserved, total, staked?}
+  with all amounts as strings; holdings use the `total` balance.
+  Transactions come from GET /1.0/orders/historical (cursor-paginated),
+  mapping filled orders to buy/sell transactions; there is no
+  GET /1.0/fills endpoint, fills only exist per order.
+- **Prices**: CoinGecko public API for major coins in GBP (including AAVE),
+  Dexscreener public API for Base tokens. No API keys are used for prices.
+  Tokens Dexscreener lists no pairs for are priced via CoinGecko where the
+  contract is known: Realio Network $RIO on Base
+  (0x5e64c9049455b3bB6E9fbDC33565fa313BAe9B53, CoinGecko id
+  'realio-network').
 
 ## Known limits
 
@@ -64,6 +79,8 @@ tests, or in logs.
   paid. Cost basis is shown for Trading 212, where the API supplies an
   average price.
 - Revolut X has no streaming API, so values are polled on refresh.
+  Revolut X historical orders default to the last week per the API, so
+  older trade history is not returned by a refresh.
 - CoinGecko's free tier is rate limited; if it fails, prices show as
   unknown rather than guessed.
 - Base token prices come from Dexscreener's most liquid pair, converted from

@@ -13,12 +13,29 @@ import { StatusBar } from 'expo-status-bar';
 import { fetchBaseWallet, isValidAddress } from './src/base';
 import { combineSnapshots, sourceLabel } from './src/portfolio';
 import { fetchRevolutX } from './src/revolutx';
-import { loadSecrets, loadSettings, saveSecrets, saveSettings } from './src/storage';
+import {
+  loadRemovedWatchlistKeys,
+  loadSecrets,
+  loadSettings,
+  loadWatchlist,
+  saveRemovedWatchlistKeys,
+  saveSecrets,
+  saveSettings,
+  saveWatchlist,
+} from './src/storage';
 import { fetchTrading212 } from './src/trading212';
 import type { PortfolioSummary, Secrets, Settings, SourceSnapshot } from './src/types';
 import { EMPTY_SECRETS, EMPTY_SETTINGS, gbp } from './src/types';
+import {
+  buildWatchlist,
+  fetchWatchlistPrices,
+  mergeWatchlist,
+  removalKeys,
+  watchlistKey,
+} from './src/watchlist';
+import type { WatchedAsset } from './src/watchlist';
 
-type Tab = 'dashboard' | 'transactions' | 'settings';
+type Tab = 'dashboard' | 'transactions' | 'watchlist' | 'settings';
 
 const SOURCE_ORDER = ['trading212', 'revolutx', 'base'] as const;
 
@@ -31,6 +48,11 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState('');
+  const [watchlist, setWatchlist] = useState<WatchedAsset[]>([]);
+  const [removedKeys, setRemovedKeys] = useState<string[]>([]);
+  const [watchlistPrices, setWatchlistPrices] = useState<Map<string, number | null>>(
+    new Map(),
+  );
 
   const refresh = useCallback(
     async (currentSettings: Settings, currentSecrets: Secrets) => {
@@ -90,6 +112,23 @@ export default function App() {
           ),
         );
         setSummary(combineSnapshots(snapshots));
+        // Automatic watchlist: union newly seen assets into the stored
+        // list, skipping anything the user removed. Best effort: a
+        // watchlist failure never fails the portfolio refresh itself.
+        try {
+          const seen = buildWatchlist(snapshots);
+          const [stored, removed] = await Promise.all([
+            loadWatchlist(),
+            loadRemovedWatchlistKeys(),
+          ]);
+          const merged = mergeWatchlist(stored, seen, removed);
+          await saveWatchlist(merged);
+          setWatchlist(merged);
+          setRemovedKeys(removed);
+          setWatchlistPrices(await fetchWatchlistPrices(merged));
+        } catch {
+          // Watchlist stays as it was; the portfolio data above still stands.
+        }
       } catch (error) {
         setRefreshError(
           error instanceof Error ? error.message : 'Refresh failed. Check your connection and try again.',
@@ -121,6 +160,22 @@ export default function App() {
     await refresh(settings, secrets);
   }, [settings, secrets, refresh]);
 
+  const removeWatched = useCallback(
+    async (asset: WatchedAsset) => {
+      const keys = removalKeys(asset);
+      const nextRemoved = [...removedKeys];
+      for (const key of keys) {
+        if (!nextRemoved.includes(key)) nextRemoved.push(key);
+      }
+      const nextList = watchlist.filter((a) => watchlistKey(a) !== watchlistKey(asset));
+      setRemovedKeys(nextRemoved);
+      setWatchlist(nextList);
+      await saveRemovedWatchlistKeys(nextRemoved);
+      await saveWatchlist(nextList);
+    },
+    [removedKeys, watchlist],
+  );
+
   const configured =
     settings.baseWallets.length > 0 ||
     Boolean(secrets.trading212ApiKey) ||
@@ -137,6 +192,7 @@ export default function App() {
       <View style={styles.tabs}>
         <Button title="Dashboard" onPress={() => setTab('dashboard')} color={tab === 'dashboard' ? '#122855' : '#888'} />
         <Button title="Transactions" onPress={() => setTab('transactions')} color={tab === 'transactions' ? '#122855' : '#888'} />
+        <Button title="Watchlist" onPress={() => setTab('watchlist')} color={tab === 'watchlist' ? '#122855' : '#888'} />
         <Button title="Settings" onPress={() => setTab('settings')} color={tab === 'settings' ? '#122855' : '#888'} />
       </View>
 
@@ -161,6 +217,14 @@ export default function App() {
         )}
         {tab === 'transactions' && (
           <Transactions summary={summary} loaded={loaded} configured={configured} />
+        )}
+        {tab === 'watchlist' && (
+          <WatchlistScreen
+            watchlist={watchlist}
+            prices={watchlistPrices}
+            loaded={loaded}
+            onRemove={removeWatched}
+          />
         )}
         {tab === 'settings' && (
           <SettingsScreen
@@ -304,6 +368,51 @@ function Transactions(props: {
           <Text style={styles.muted}>{tx.detail}</Text>
         </View>
       ))}
+    </View>
+  );
+}
+
+function WatchlistScreen(props: {
+  watchlist: WatchedAsset[];
+  prices: Map<string, number | null>;
+  loaded: boolean;
+  onRemove: (asset: WatchedAsset) => void;
+}) {
+  const { watchlist, prices, loaded, onRemove } = props;
+  if (!loaded) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
+  return (
+    <View>
+      <Text style={styles.muted}>
+        Every asset found in your holdings or transactions is added here
+        automatically. Remove one and it stays removed, even on the next
+        refresh.
+      </Text>
+      {watchlist.length === 0 && (
+        <Text style={styles.muted}>Nothing watched yet.</Text>
+      )}
+      {watchlist.map((asset) => {
+        const price = prices.get(watchlistKey(asset)) ?? null;
+        return (
+          <View key={watchlistKey(asset)} style={styles.row}>
+            <Text style={styles.rowLabel}>
+              {asset.symbol} · {asset.name}
+            </Text>
+            <Text style={styles.rowValue}>
+              {price !== null ? gbp(price) : 'Price unknown'}
+            </Text>
+            <Text style={styles.muted}>
+              Seen on {asset.sources.map((s) => sourceLabel(s)).join(', ')}
+            </Text>
+            <Button title="Remove" onPress={() => onRemove(asset)} color="#b00020" />
+          </View>
+        );
+      })}
     </View>
   );
 }

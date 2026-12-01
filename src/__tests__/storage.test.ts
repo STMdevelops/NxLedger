@@ -16,7 +16,7 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 });
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { loadSecrets, loadSettings, saveSecrets, saveSettings } from '../storage';
+import { loadRemovedWatchlistKeys, loadSecrets, loadSettings, loadWatchlist, saveRemovedWatchlistKeys, saveSecrets, saveSettings, saveWatchlist } from '../storage';
 
 const mockStore = (
   AsyncStorage as unknown as { __store: Map<string, string> }
@@ -78,5 +78,34 @@ describe('secrets storage', () => {
     const loaded = await loadSecrets();
     expect(loaded.trading212ApiKey).toBe('');
     expect(loaded.revolutxPrivateKey).toBe('');
+  });
+});
+
+describe('watchlist storage', () => {
+  it('round-trips the watchlist and the removed set', async () => {
+    await saveWatchlist([
+      { symbol: 'BTC', name: 'BTC', sources: ['revolutx'], coinGeckoId: 'bitcoin' },
+      { symbol: 'RIO', name: 'Realio Network Token', sources: ['base'], contractAddress: '0x5e64c9049455b3bb6e9fbdc33565fa313bae9b53', coinGeckoId: 'realio-network' },
+    ]);
+    await saveRemovedWatchlistKeys(['symbol:ETH']);
+    expect(await loadWatchlist()).toHaveLength(2);
+    expect(await loadRemovedWatchlistKeys()).toEqual(['symbol:ETH']);
+  });
+
+  it('falls back to empty lists on corrupt stored data', async () => {
+    await AsyncStorage.setItem('nxledger:watchlist:v1', '{not json');
+    await AsyncStorage.setItem('nxledger:watchlist-removed:v1', '[1, 2]');
+    expect(await loadWatchlist()).toEqual([]);
+    expect(await loadRemovedWatchlistKeys()).toEqual([]);
+  });
+
+  it('drops malformed watchlist entries', async () => {
+    await AsyncStorage.setItem(
+      'nxledger:watchlist:v1',
+      JSON.stringify([{ symbol: 'BTC', sources: ['revolutx'] }, { nope: true }, 'x']),
+    );
+    const loaded = await loadWatchlist();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0].symbol).toBe('BTC');
   });
 });
