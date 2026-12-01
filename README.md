@@ -49,7 +49,7 @@ tests, or in logs.
   as username and the API secret as password, generated in the Trading 212
   app under Settings, API. Note the same key is able to place orders on a
   live account; this app only calls the read endpoints.
-- **Revolut X**: REST API at https://revx.revolut.com/api. Authenticated
+- **Revolut X**: REST API at [https://revx.revolut.com/api](https://developer.revolut.com/docs/api/revolut-x-crypto-exchange). Authenticated
   endpoints return balances, sub-accounts, orders, fills and trades. The API
   key is created in the Revolut X web app and should be scoped read-only.
   Requests are signed Ed25519 (X-Revx-API-Key, X-Revx-Timestamp,
